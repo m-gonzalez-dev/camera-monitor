@@ -10,7 +10,7 @@ type LiveError = { message: string; retryable: boolean };
 export type LiveStatus =
   | { kind: "tryingMain" }
   | { kind: "tryingLegacy" }
-  | { kind: "reconnecting"; attempt: number; limit: number }
+  | { kind: "reconnecting"; attempt: number; limit: number | null; detail: string }
   | { kind: "live"; stream: Stream };
 
 type PreviewCallbacks = {
@@ -21,6 +21,7 @@ type PreviewCallbacks = {
 
 const frameIntervalMs = 66;
 const retryDelaysMs = [750, 1_500, 3_000];
+const slowRetryDelayMs = 15_000;
 const stableStreamMs = 3_000;
 
 function errorDetails(error: unknown): LiveError {
@@ -37,6 +38,7 @@ export function openLivePreview(slot: PreviewSlot, access: CameraAccess, callbac
   let timer: number | undefined;
   let sessionId: number | null = null;
   let firstFrameAt: number | null = null;
+  let hasPlayed = false;
   let retries = 0;
   let legacyOnly = false;
   let canTryLegacy = false;
@@ -71,15 +73,26 @@ export function openLivePreview(slot: PreviewSlot, access: CameraAccess, callbac
       return;
     }
 
-    const delay = retryDelaysMs[retries];
-    if (!failure.retryable || delay === undefined) {
+    const fastDelay = retryDelaysMs[retries];
+    if (!failure.retryable || (fastDelay === undefined && !hasPlayed)) {
       callbacks.onEnd(failure);
       return;
     }
 
+    if (fastDelay === undefined) {
+      // A longer outage may leave a different profile or endpoint available.
+      stream = "sub";
+      legacyOnly = false;
+    }
+
     retries += 1;
-    callbacks.onStatus({ kind: "reconnecting", attempt: retries, limit: retryDelaysMs.length });
-    timer = window.setTimeout(connect, delay);
+    callbacks.onStatus({
+      kind: "reconnecting",
+      attempt: retries,
+      limit: hasPlayed ? null : retryDelaysMs.length,
+      detail: failure.message,
+    });
+    timer = window.setTimeout(connect, fastDelay ?? slowRetryDelayMs);
   }
 
   async function pollFrame(id: number) {
@@ -93,6 +106,7 @@ export function openLivePreview(slot: PreviewSlot, access: CameraAccess, callbac
         const now = performance.now();
         if (firstFrameAt === null) {
           firstFrameAt = now;
+          hasPlayed = true;
           callbacks.onStatus({ kind: "live", stream });
         } else if (now - firstFrameAt >= stableStreamMs) {
           retries = 0;

@@ -44,7 +44,8 @@
   "camera.status.connecting": "Conectando…",
   "camera.status.tryingMain": "Probando el flujo principal…",
   "camera.status.tryingLegacy": "Probando la ruta RTSP de respaldo…",
-  "camera.status.reconnecting": "Reconectando ({attempt}/{limit})…",
+  "camera.status.reconnecting": "Reconectando ({attempt}/{limit})… {detail}",
+  "camera.status.reconnectingOngoing": "Reconectando (intento {attempt})… {detail}",
   "camera.status.live.sub": "En vivo · flujo secundario",
   "camera.status.live.main": "En vivo · flujo principal",
   "camera.status.stopped": "Vista en vivo detenida."

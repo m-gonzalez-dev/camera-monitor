@@ -25,7 +25,9 @@ export function cameraStatusText(status: CameraStatus) {
     case "live":
       return cameraText(`camera.status.live.${status.stream}`);
     case "reconnecting":
-      return cameraText("camera.status.reconnecting", { attempt: status.attempt, limit: status.limit });
+      return status.limit === null
+        ? cameraText("camera.status.reconnectingOngoing", { attempt: status.attempt, detail: status.detail })
+        : cameraText("camera.status.reconnecting", { attempt: status.attempt, limit: status.limit, detail: status.detail });
     default:
       return cameraText(`camera.status.${status.kind}`);
   }
