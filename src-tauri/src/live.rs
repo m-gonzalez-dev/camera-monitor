@@ -1,3 +1,4 @@
+use camera_core::StreamQuality;
 use std::{
     io::BufReader,
     process::Child,
@@ -9,7 +10,7 @@ use tauri::{AppHandle, Manager, State, ipc::Response};
 use uuid::Uuid;
 
 use crate::{
-    media::{self, StreamLocation, StreamQuality},
+    media::{self, StreamLocation},
     profiles, read_jpeg_frame, system_bridge,
 };
 

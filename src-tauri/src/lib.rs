@@ -1,12 +1,11 @@
-mod discovery;
 mod live;
 mod media;
-mod onvif;
 mod profiles;
 mod ptz;
 mod system_bridge;
 
-use media::{StreamLocation, StreamQuality};
+use camera_core::StreamQuality;
+use media::StreamLocation;
 use std::net::{IpAddr, SocketAddr};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;

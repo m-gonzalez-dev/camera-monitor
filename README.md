@@ -38,3 +38,9 @@ npm run tauri dev
 ```
 
 Run `npm run tauri build -- --bundles deb` to build the production installer. The package is written to `src-tauri/target/release/bundle/deb/`.
+
+## Rust camera library
+
+The [`camera-core`](crates/camera-core) crate handles local camera discovery, ONVIF stream URLs, and PTZ requests independently of Tauri. The desktop app uses it as a path dependency and handles credentials, RTSP fallback paths, and playback.
+
+Run `cargo test --manifest-path crates/camera-core/Cargo.toml` to test the library on its own.

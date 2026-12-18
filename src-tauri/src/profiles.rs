@@ -6,15 +6,12 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+use camera_core::{Camera, discover_on_lan};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
-use crate::{
-    camera_endpoint,
-    discovery::{Camera, discover_on_lan},
-    system_bridge,
-};
+use crate::{camera_endpoint, system_bridge};
 
 #[derive(Default)]
 pub(crate) struct CameraProfiles(Mutex<ProfileState>);

@@ -6,10 +6,11 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use quick_xml::{Reader, events::Event};
-use reqwest::{Client, Response, StatusCode, Url, header::WWW_AUTHENTICATE};
+use reqwest::{Client, Response, StatusCode, header::WWW_AUTHENTICATE};
 use serde::{Deserialize, de::DeserializeOwned};
 use sha1::{Digest, Sha1};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use url::Url;
 use uuid::Uuid;
 
 const DEVICE: &str = "http://www.onvif.org/ver10/device/wsdl";

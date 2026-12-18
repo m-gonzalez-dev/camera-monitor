@@ -337,7 +337,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "camera-monitor"
+name = "camera-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
@@ -346,16 +346,28 @@ dependencies = [
  "quick-xml",
  "reqwest",
  "serde",
- "serde_json",
  "sha1",
  "sha2",
  "socket2",
+ "time",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "camera-monitor"
+version = "0.1.0"
+dependencies = [
+ "camera-core",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
  "tempfile",
- "time",
  "tokio",
+ "url",
  "uuid",
 ]
 

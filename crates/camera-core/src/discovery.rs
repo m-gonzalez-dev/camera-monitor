@@ -18,7 +18,7 @@ const RECEIVE_TIMEOUT: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "UPPERCASE")]
-pub(crate) enum Protocol {
+pub enum Protocol {
     Onvif,
     Sadp,
 }
@@ -72,17 +72,19 @@ impl Protocol {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub(crate) struct Camera {
-    pub(crate) address: Ipv4Addr,
-    pub(crate) name: Option<String>,
-    pub(crate) protocols: Vec<Protocol>,
+pub struct Camera {
+    pub address: Ipv4Addr,
+    pub name: Option<String>,
+    pub protocols: Vec<Protocol>,
     #[serde(skip)]
-    pub(crate) identities: Vec<String>,
+    pub identities: Vec<String>,
     #[serde(skip)]
-    pub(crate) onvif_address: Option<String>,
+    pub onvif_address: Option<String>,
 }
 
-pub(crate) fn discover_on_lan() -> Result<Vec<Camera>, String> {
+/// Send ONVIF and SADP probes on the local IPv4 network and merge camera replies.
+/// This function blocks while the probes collect responses.
+pub fn discover_on_lan() -> Result<Vec<Camera>, String> {
     thread::scope(|scope| {
         let onvif = scope.spawn(|| discover(Protocol::Onvif));
         let sadp = discover(Protocol::Sadp);
