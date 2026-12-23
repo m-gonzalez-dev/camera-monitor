@@ -1,4 +1,16 @@
 {
+  "app.title": "Monitor de cámaras",
+  "app.language": "Idioma",
+  "app.search": "Buscar cámaras",
+  "app.searching": "Buscando cámaras…",
+  "app.noCameras": "Sin cámaras detectadas",
+  "app.cameraDetected": "{count} cámara detectada",
+  "app.camerasDetected": "{count} cámaras detectadas",
+  "app.cameraLayout": "Distribución de cámaras",
+  "app.singleView": "Vista de una cámara",
+  "app.singleViewTitle": "Una cámara",
+  "app.splitView": "Vista de dos cámaras",
+  "app.splitViewTitle": "Dos cámaras",
   "camera.panel": "Cámara {number}",
   "camera.device": "Dispositivo {number}",
   "camera.offlineOption": "{name} (fuera de línea)",
@@ -48,5 +60,15 @@
   "camera.status.reconnectingOngoing": "Reconectando (intento {attempt})… {detail}",
   "camera.status.live.sub": "En vivo · flujo secundario",
   "camera.status.live.main": "En vivo · flujo principal",
-  "camera.status.stopped": "Vista en vivo detenida."
+  "camera.status.stopped": "Vista en vivo detenida.",
+  "ptz.checking": "Comprobando el movimiento por ONVIF…",
+  "ptz.moving": "Moviendo cámara…",
+  "ptz.up": "Arriba",
+  "ptz.left": "Izquierda",
+  "ptz.right": "Derecha",
+  "ptz.down": "Abajo",
+  "ptz.move.up": "Mover hacia arriba",
+  "ptz.move.left": "Mover hacia la izquierda",
+  "ptz.move.right": "Mover hacia la derecha",
+  "ptz.move.down": "Mover hacia abajo"
 }

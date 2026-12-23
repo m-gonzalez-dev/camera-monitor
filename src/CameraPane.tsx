@@ -1,19 +1,20 @@
-import { cameraStatusText, cameraText as t } from "./cameraText";
+import { cameraStatusText, cameraText, type Language } from "./cameraText";
 import type { PreviewSlot } from "./livePreview";
 import { MonitorIcon } from "./MonitorIcon";
 import { PtzControls } from "./PtzControls";
 import { cameraKey, useCameraPane, type CameraEntry } from "./useCameraPane";
 
-function cameraName(camera: CameraEntry, index: number) {
+function cameraName(camera: CameraEntry, index: number, t: ReturnType<typeof cameraText>) {
   const name = camera.name && camera.name !== camera.address
     ? camera.name
     : t("camera.device", { number: index + 1 });
   return camera.online ? name : t("camera.offlineOption", { name });
 }
 
-export function CameraPane({ slot, cameras, visible, onShowOnly, onCamerasChanged }: {
+export function CameraPane({ slot, cameras, language, visible, onShowOnly, onCamerasChanged }: {
   slot: PreviewSlot;
   cameras: CameraEntry[];
+  language: Language;
   visible: boolean;
   onShowOnly?: () => void;
   onCamerasChanged: (cameras: CameraEntry[]) => void;
@@ -25,6 +26,7 @@ export function CameraPane({ slot, cameras, visible, onShowOnly, onCamerasChange
     checkCameraConnection, capturePhoto, startLive, stopLive, rememberPassword, forgetPassword,
   } = useCameraPane(slot, cameras, visible, onCamerasChanged);
 
+  const t = cameraText(language);
   const label = t("camera.panel", { number: slot === "primary" ? 1 : 2 });
   const panel = { label: label.toLowerCase() };
 
@@ -42,7 +44,7 @@ export function CameraPane({ slot, cameras, visible, onShowOnly, onCamerasChange
             <option value="">{t("camera.select")}</option>
             {cameras.map((camera, index) => (
               <option key={cameraKey(camera)} value={cameraKey(camera)}>
-                {cameraName(camera, index)}
+                {cameraName(camera, index, t)}
               </option>
             ))}
             <option value="manual">{t("camera.manual")}</option>
@@ -94,9 +96,9 @@ export function CameraPane({ slot, cameras, visible, onShowOnly, onCamerasChange
         )}
       </div>
       <p role="status" className={status.kind === "live" ? "pane-status is-live" : "pane-status"}>
-        {cameraStatusText(status)}
+        {cameraStatusText(language, status)}
       </p>
-      {visible && ptzAccess && <PtzControls slot={slot} access={ptzAccess} label={label} />}
+      {visible && ptzAccess && <PtzControls slot={slot} access={ptzAccess} label={panel.label} language={language} />}
 
       <form id={`settings-${slot}`} className="pane-settings" hidden={!settingsOpen || (!selected && !manual)}
         onSubmit={(event) => {

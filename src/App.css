@@ -47,6 +47,9 @@ h1, p { margin: 0; }
   letter-spacing: -0.02em;
 }
 
+.monitor-actions { flex-wrap: wrap; }
+.language-select { padding: 0.35rem 0.45rem; }
+
 .network-status,
 .camera-selector span,
 .pane-status { color: var(--muted); font-size: 0.78rem; }

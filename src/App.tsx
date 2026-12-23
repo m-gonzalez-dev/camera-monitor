@@ -1,14 +1,28 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { CameraPane } from "./CameraPane";
 import { MonitorIcon } from "./MonitorIcon";
+import { cameraText, preferredLanguage, type Language } from "./cameraText";
+import { diagnosticText } from "./diagnosticText";
 import "./App.css";
 import type { CameraEntry } from "./useCameraPane";
 
 type CameraDirectory = { cameras: CameraEntry[]; warning: string | null };
 type Layout = "primary" | "secondary" | "split";
 
+const languagePreference = "camera-monitor.language";
+
+function initialLanguage() {
+  try {
+    return preferredLanguage(localStorage.getItem(languagePreference), navigator.languages);
+  } catch {
+    return preferredLanguage(null, navigator.languages);
+  }
+}
+
 function App() {
+  const [language, setLanguage] = useState(initialLanguage);
   const [cameras, setCameras] = useState<CameraEntry[]>([]);
   const [layout, setLayout] = useState<Layout>("primary");
   const [searching, setSearching] = useState(true);
@@ -16,6 +30,23 @@ function App() {
   const [searchVersion, setSearchVersion] = useState(0);
   const lastSearch = useRef<{ version: number; revision: number; result: Promise<CameraDirectory> } | null>(null);
   const directoryRevision = useRef(0);
+  const t = cameraText(language);
+  const title = t("app.title");
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.title = title;
+    if (isTauri()) void getCurrentWindow().setTitle(title).catch(console.error);
+  }, [language, title]);
+
+  function chooseLanguage(language: Language) {
+    setLanguage(language);
+    try {
+      localStorage.setItem(languagePreference, language);
+    } catch {
+      // The selected language still applies when storage is unavailable.
+    }
+  }
 
   useEffect(() => {
     if (lastSearch.current?.version !== searchVersion) {
@@ -57,38 +88,43 @@ function App() {
 
   const online = cameras.filter((camera) => camera.online).length;
   const split = layout === "split";
-  const searchStatus = searching ? "Buscando cámaras…"
-    : online === 0 ? "Sin cámaras detectadas"
-    : `${online} ${online === 1 ? "cámara detectada" : "cámaras detectadas"}`;
+  const searchStatus = searching ? t("app.searching")
+    : online === 0 ? t("app.noCameras")
+    : t(online === 1 ? "app.cameraDetected" : "app.camerasDetected", { count: online });
 
   return (
     <main className="monitor">
       <header className="monitor-toolbar">
-        <h1>Monitor de cámaras</h1>
+        <h1>{title}</h1>
         <div className="monitor-actions">
           <span className="network-status" role="status">{searchStatus}</span>
-          <button type="button" className="icon-button" aria-label="Buscar cámaras" title="Buscar cámaras"
+          <button type="button" className="icon-button" aria-label={t("app.search")} title={t("app.search")}
             disabled={searching} onClick={searchCameras}>
             <MonitorIcon name="refresh" />
           </button>
-          <div className="layout-switch" role="group" aria-label="Distribución de cámaras">
-            <button type="button" className="icon-button" aria-label="Vista de una cámara" title="Una cámara"
+          <div className="layout-switch" role="group" aria-label={t("app.cameraLayout")}>
+            <button type="button" className="icon-button" aria-label={t("app.singleView")} title={t("app.singleViewTitle")}
               aria-pressed={!split} onClick={() => setLayout((current) => current === "split" ? "primary" : current)}>
               <MonitorIcon name="single" />
             </button>
-            <button type="button" className="icon-button" aria-label="Vista de dos cámaras" title="Dos cámaras"
+            <button type="button" className="icon-button" aria-label={t("app.splitView")} title={t("app.splitViewTitle")}
               aria-pressed={split} onClick={() => setLayout("split")}>
               <MonitorIcon name="split" />
             </button>
           </div>
+          <select className="language-select" aria-label={t("app.language")} title={t("app.language")}
+            value={language} onChange={(event) => chooseLanguage(event.currentTarget.value === "en" ? "en" : "es")}>
+            <option value="es" lang="es">Español</option>
+            <option value="en" lang="en">English</option>
+          </select>
         </div>
       </header>
 
-      {warning && <p className="network-warning" role="status">{warning}</p>}
+      {warning && <p className="network-warning" role="status">{diagnosticText(language, warning)}</p>}
       <div className={split ? "monitor-grid is-split" : "monitor-grid"}>
-        <CameraPane slot="primary" cameras={cameras} visible={layout !== "secondary"}
+        <CameraPane slot="primary" cameras={cameras} language={language} visible={layout !== "secondary"}
           onShowOnly={split ? () => setLayout("primary") : undefined} onCamerasChanged={updateCameras} />
-        <CameraPane slot="secondary" cameras={cameras} visible={layout !== "primary"}
+        <CameraPane slot="secondary" cameras={cameras} language={language} visible={layout !== "primary"}
           onShowOnly={split ? () => setLayout("secondary") : undefined} onCamerasChanged={updateCameras} />
       </div>
     </main>

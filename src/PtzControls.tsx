@@ -1,18 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { MonitorIcon } from "./MonitorIcon";
+import { cameraText, type Language } from "./cameraText";
+import { diagnosticText } from "./diagnosticText";
 import type { CameraAccess, PreviewSlot } from "./livePreview";
 
-const directions = [
-  { value: "up", label: "Arriba" },
-  { value: "left", label: "Izquierda" },
-  { value: "right", label: "Derecha" },
-  { value: "down", label: "Abajo" },
-] as const;
+const directions = ["up", "left", "right", "down"] as const;
 
-export function PtzControls({ slot, access, label }: { slot: PreviewSlot; access: CameraAccess; label: string }) {
+export function PtzControls({ slot, access, label, language }: {
+  slot: PreviewSlot;
+  access: CameraAccess;
+  label: string;
+  language: Language;
+}) {
   const [id, setId] = useState<string | null>(null);
-  const [message, setMessage] = useState("Comprobando el movimiento por ONVIF…");
+  const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const mounted = useRef(false);
 
@@ -35,9 +37,9 @@ export function PtzControls({ slot, access, label }: { slot: PreviewSlot; access
         }
         handle = id;
         setId(id);
-        setMessage("");
+        setError(null);
       },
-      (error) => { if (!disposed) setMessage(String(error)); },
+      (error) => { if (!disposed) setError(String(error)); },
     );
     return () => {
       mounted.current = false;
@@ -46,28 +48,32 @@ export function PtzControls({ slot, access, label }: { slot: PreviewSlot; access
     };
   }, [access, slot]);
 
-  async function move(direction: typeof directions[number]["value"]) {
+  async function move(direction: typeof directions[number]) {
     if (!id || moving) return;
     setMoving(true);
-    setMessage("Moviendo cámara…");
+    setError(null);
     try {
       await invoke("move_ptz", { id, direction });
-      if (mounted.current) setMessage("");
     } catch (error) {
-      if (mounted.current) setMessage(String(error));
+      if (mounted.current) setError(String(error));
     } finally {
       if (mounted.current) setMoving(false);
     }
   }
 
+  const t = cameraText(language);
+  const message = error ? diagnosticText(language, error)
+    : moving ? t("ptz.moving")
+    : id ? "" : t("ptz.checking");
+
   return (
-    <div className="ptz-controls" id={`move-${slot}`} role="group" aria-label={`Mover ${label.toLowerCase()}`}>
+    <div className="ptz-controls" id={`move-${slot}`} role="group" aria-label={t("camera.movePanel", { label })}>
       {id && <div className="ptz-directions">
-        {directions.map(({ value, label }) => (
-          <button key={value} type="button" className="icon-button"
-            aria-label={`Mover hacia ${label.toLowerCase()}`} title={label} disabled={moving}
-            onClick={() => void move(value)}>
-            <MonitorIcon name={value} />
+        {directions.map((direction) => (
+          <button key={direction} type="button" className="icon-button"
+            aria-label={t(`ptz.move.${direction}`)} title={t(`ptz.${direction}`)} disabled={moving}
+            onClick={() => void move(direction)}>
+            <MonitorIcon name={direction} />
           </button>
         ))}
       </div>}
