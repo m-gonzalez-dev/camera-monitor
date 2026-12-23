@@ -6,12 +6,12 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-use camera_core::{Camera, discover_on_lan};
+use camera_core::{Camera, StreamLocation, StreamQuality, discover_on_lan};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
-use crate::{camera_endpoint, system_bridge};
+use crate::{camera_endpoint, keyring};
 
 #[derive(Default)]
 pub(crate) struct CameraProfiles(Mutex<ProfileState>);
@@ -92,6 +92,23 @@ pub(crate) struct CameraAccess {
     pub(crate) endpoint: SocketAddr,
     pub(crate) password: String,
     pub(crate) onvif_address: Option<String>,
+}
+
+impl CameraAccess {
+    pub(crate) async fn resolve_stream(
+        &self,
+        quality: StreamQuality,
+        legacy_only: bool,
+    ) -> StreamLocation {
+        StreamLocation::resolve(
+            self.endpoint,
+            self.onvif_address.as_deref(),
+            &self.password,
+            quality,
+            legacy_only,
+        )
+        .await
+    }
 }
 
 impl AccessError {
@@ -329,10 +346,10 @@ pub(crate) async fn remember_camera(
             _ => return Err("Hay más de una cámara guardada con este identificador.".into()),
         };
 
-        system_bridge::store_password(id, &password)?;
+        keyring::store_password(id, &password)?;
         if let Err(error) = save_profiles(&path, &profiles) {
             if new_profile {
-                let _ = system_bridge::forget_password(id);
+                let _ = keyring::forget_password(id);
             }
             return Err(error);
         }
@@ -353,7 +370,7 @@ pub(crate) async fn forget_camera(app: AppHandle, id: Uuid) -> Result<Vec<Camera
         let path = config_path(&app)?;
         let mut profiles = load_profiles(&path)?;
         if profiles.iter().any(|profile| profile.id == id) {
-            system_bridge::forget_password(id)?;
+            keyring::forget_password(id)?;
             profiles.retain(|profile| profile.id != id);
             save_profiles(&path, &profiles)?;
         }
@@ -405,7 +422,7 @@ pub(crate) fn camera_access(
     drop(directory);
     Ok(CameraAccess {
         endpoint,
-        password: system_bridge::recall_password(id)?,
+        password: keyring::recall_password(id)?,
         onvif_address,
     })
 }

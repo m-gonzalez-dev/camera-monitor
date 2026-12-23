@@ -1,4 +1,7 @@
-use std::{net::IpAddr, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
 
 use quick_xml::escape::escape;
 use serde::{Deserialize, Serialize};
@@ -19,6 +22,52 @@ pub struct RtspStream {
     pub url: Url,
     /// The available profile can differ from the requested quality.
     pub quality: StreamQuality,
+}
+
+/// A resolved RTSP stream and whether the EZVIZ H8c path is still worth trying.
+pub struct StreamLocation {
+    pub stream: RtspStream,
+    pub can_try_legacy: bool,
+}
+
+impl StreamLocation {
+    /// Build a stream location using the known EZVIZ H8c path.
+    pub fn legacy(endpoint: SocketAddr, quality: StreamQuality) -> Self {
+        let path = match quality {
+            StreamQuality::Sub => "/h264/ch1/sub/av_stream",
+            StreamQuality::Main => "/h264/ch1/main/av_stream",
+        };
+        let url = Url::parse(&format!("rtsp://{endpoint}{path}"))
+            .expect("a socket address and the H8c path form a valid RTSP URL");
+        Self {
+            stream: RtspStream { url, quality },
+            can_try_legacy: false,
+        }
+    }
+
+    /// Try ONVIF and fall back to the EZVIZ H8c path. Runs inside a Tokio runtime.
+    pub async fn resolve(
+        endpoint: SocketAddr,
+        onvif_address: Option<&str>,
+        password: &str,
+        quality: StreamQuality,
+        legacy_only: bool,
+    ) -> Self {
+        if !legacy_only
+            && let Ok(stream) = resolve_rtsp(endpoint.ip(), onvif_address, password, quality).await
+        {
+            return Self::from_onvif(stream, endpoint);
+        }
+        Self::legacy(endpoint, quality)
+    }
+
+    fn from_onvif(stream: RtspStream, endpoint: SocketAddr) -> Self {
+        let can_try_legacy = stream.url != Self::legacy(endpoint, stream.quality).stream.url;
+        Self {
+            stream,
+            can_try_legacy,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -152,6 +201,24 @@ fn rtsp_url(advertised: &str, ip: IpAddr) -> Option<Url> {
 mod tests {
     use super::*;
     use crate::onvif::{ProfilesBody, decode_body};
+
+    #[test]
+    fn avoids_retrying_the_same_h8c_route() {
+        let endpoint: SocketAddr = "192.0.2.10:554".parse().unwrap();
+        let onvif = StreamLocation::from_onvif(
+            RtspStream {
+                url: Url::parse("rtsp://192.0.2.10:554/h264/ch1/main/av_stream").unwrap(),
+                quality: StreamQuality::Main,
+            },
+            endpoint,
+        );
+        assert!(!onvif.can_try_legacy);
+        let legacy = StreamLocation::legacy(endpoint, StreamQuality::Sub);
+        assert_eq!(
+            legacy.stream.url.as_str(),
+            "rtsp://192.0.2.10:554/h264/ch1/sub/av_stream"
+        );
+    }
 
     #[test]
     fn selects_profiles_by_video_quality_for_the_same_source() {

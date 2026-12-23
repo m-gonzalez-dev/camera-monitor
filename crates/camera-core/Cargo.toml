@@ -2,7 +2,10 @@
 name = "camera-core"
 version = "0.1.0"
 edition = "2024"
-description = "Local camera discovery and ONVIF communication"
+description = "Local IP camera discovery, ONVIF control, and RTSP video"
+
+[features]
+gstreamer = ["dep:serde_json"]
 
 [dependencies]
 base64 = "0.23"
@@ -11,6 +14,7 @@ percent-encoding = "2"
 quick-xml = { version = "0.42", features = ["serialize"] }
 reqwest = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", optional = true }
 sha1 = "0.11"
 sha2 = "0.11"
 socket2 = "0.6"

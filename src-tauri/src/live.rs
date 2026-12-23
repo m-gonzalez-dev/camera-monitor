@@ -1,20 +1,12 @@
-use camera_core::StreamQuality;
-use std::{
-    io::BufReader,
-    process::Child,
-    sync::{Arc, Mutex},
-    thread,
-    time::{Duration, Instant},
+use camera_core::{
+    StreamLocation, StreamQuality,
+    gstreamer::{LiveStream, StreamError},
 };
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State, ipc::Response};
 use uuid::Uuid;
 
-use crate::{
-    media::{self, StreamLocation},
-    profiles, read_jpeg_frame, system_bridge,
-};
-
-const FRAME_TIMEOUT: Duration = Duration::from_secs(6);
+use crate::profiles;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +32,7 @@ impl PreviewSlot {
     }
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 pub(crate) struct LiveError {
     message: String,
     retryable: bool,
@@ -53,11 +45,13 @@ impl LiveError {
             retryable: false,
         }
     }
+}
 
-    fn retry(message: impl Into<String>) -> Self {
+impl From<StreamError> for LiveError {
+    fn from(error: StreamError) -> Self {
         Self {
-            message: message.into(),
-            retryable: true,
+            message: error.message,
+            retryable: error.retryable,
         }
     }
 }
@@ -74,7 +68,7 @@ struct LivePreview {
 #[derive(Default)]
 struct Slot {
     reservation: Option<u32>,
-    session: Option<LiveSession>,
+    session: Option<LiveStream>,
 }
 
 impl LivePreview {
@@ -87,11 +81,11 @@ impl LivePreview {
         self.next_id
     }
 
-    fn session(&self, id: u32) -> Option<&LiveSession> {
+    fn session(&self, id: u32) -> Option<&LiveStream> {
         self.slots
             .iter()
-            .filter_map(|slot| slot.session.as_ref())
-            .find(|session| session.id == id)
+            .filter(|slot| slot.reservation == Some(id))
+            .find_map(|slot| slot.session.as_ref())
     }
 
     fn stop(&mut self, id: u32) {
@@ -102,28 +96,6 @@ impl LivePreview {
         {
             *slot = Slot::default();
         }
-    }
-}
-
-#[derive(Default)]
-struct Frames {
-    latest: Option<Vec<u8>>,
-    last_received: Option<Instant>,
-    error: Option<LiveError>,
-}
-
-struct LiveSession {
-    id: u32,
-    started_at: Instant,
-    startup_timeout: Duration,
-    process: Child,
-    frames: Arc<Mutex<Frames>>,
-}
-
-impl Drop for LiveSession {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
     }
 }
 
@@ -165,7 +137,7 @@ pub(crate) async fn start_live(
     })
     .await
     .map_err(|error| LiveError::stop(format!("No se pudo iniciar la vista en vivo: {error}")))??;
-    let location = media::resolve(&access, stream, legacy_only).await;
+    let location = access.resolve_stream(stream, legacy_only).await;
     tauri::async_runtime::spawn_blocking(move || {
         start_session(
             location,
@@ -197,92 +169,10 @@ fn start_session(
         ));
     }
 
-    let (latency, startup_timeout) = match location.quality {
-        StreamQuality::Sub => (800, Duration::from_secs(8)),
-        StreamQuality::Main => (1500, Duration::from_secs(12)),
-    };
-    let request = system_bridge::MediaRequest {
-        location: location.url.as_str(),
-        password,
-        latency_ms: Some(latency),
-    };
-    let process = system_bridge::start("live", &request, None).map_err(LiveError::stop)?;
-
-    let mut session = LiveSession {
-        id,
-        started_at: Instant::now(),
-        startup_timeout,
-        process,
-        frames: Arc::default(),
-    };
-    let stdout = session
-        .process
-        .stdout
-        .take()
-        .ok_or_else(|| LiveError::stop("No se pudo abrir la salida de video."))?;
-    let stderr = session
-        .process
-        .stderr
-        .take()
-        .ok_or_else(|| LiveError::stop("No se pudo abrir la salida de errores."))?;
-    let frames = Arc::clone(&session.frames);
-    thread::Builder::new()
-        .name("camera-video".into())
-        .spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            let error = loop {
-                match read_jpeg_frame(&mut reader) {
-                    Ok(Some(jpeg)) => {
-                        let mut frames = frames.lock().unwrap();
-                        frames.latest = Some(jpeg);
-                        frames.last_received = Some(Instant::now());
-                    }
-                    Ok(None) => break "La transmisión se cerró.".into(),
-                    Err(error) => break format!("No se pudo leer la transmisión: {error}"),
-                }
-            };
-
-            let mut frames = frames.lock().unwrap();
-            frames.error.get_or_insert_with(|| LiveError::retry(error));
-        })
-        .map_err(|error| {
-            LiveError::stop(format!("No se pudo iniciar la lectura de video: {error}"))
-        })?;
-
-    // Drain stderr so GStreamer keeps sending frames, without exposing its arguments.
-    let frames = Arc::clone(&session.frames);
-    thread::Builder::new()
-        .name("camera-errors".into())
-        .spawn(move || {
-            use std::io::BufRead;
-
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if line.contains("Unauthorized (401)") {
-                    frames.lock().unwrap().error = Some(LiveError::stop(
-                        "La cámara rechazó la contraseña local (401).",
-                    ));
-                } else if line.contains("not-negotiated") {
-                    frames.lock().unwrap().error = Some(LiveError::retry(
-                        "GStreamer no pudo conectar el flujo con el decodificador.",
-                    ));
-                } else if line.contains("Not Found (404)") {
-                    frames.lock().unwrap().error =
-                        Some(LiveError::retry("La cámara no ofrece ese flujo (404)."));
-                } else if line.contains("No se pudo usar el servicio multimedia") {
-                    frames.lock().unwrap().error = Some(LiveError::stop(
-                        "GStreamer no está disponible en este equipo.",
-                    ));
-                }
-            }
-        })
-        .map_err(|error| {
-            LiveError::stop(format!("No se pudo leer el estado de GStreamer: {error}"))
-        })?;
-
-    slot.session = Some(session);
+    slot.session = Some(LiveStream::start(&location.stream, password)?);
     Ok(StartedPreview {
         id,
-        stream: location.quality,
+        stream: location.stream.quality,
         can_try_legacy: location.can_try_legacy,
     })
 }
@@ -299,26 +189,8 @@ pub(crate) fn read_live_frame(
     let session = preview
         .session(session_id)
         .ok_or_else(|| LiveError::stop("La vista en vivo está detenida."))?;
-    let mut frames = session
-        .frames
-        .lock()
-        .map_err(|error| LiveError::stop(error.to_string()))?;
-    if let Some(jpeg) = frames.latest.take() {
-        return Ok(Response::new(jpeg));
-    }
-    if let Some(error) = &frames.error {
-        return Err(error.clone());
-    }
-    if let Some(last_received) = frames.last_received {
-        if last_received.elapsed() >= FRAME_TIMEOUT {
-            return Err(LiveError::retry("La cámara dejó de enviar fotogramas."));
-        }
-    } else if session.started_at.elapsed() >= session.startup_timeout {
-        return Err(LiveError::retry(
-            "La cámara no entregó el primer fotograma.",
-        ));
-    }
-    Ok(Response::new(Vec::<u8>::new()))
+    let jpeg = session.read_frame()?.unwrap_or_default();
+    Ok(Response::new(jpeg))
 }
 
 #[tauri::command]
@@ -350,52 +222,20 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
-    fn stopping_one_stream_keeps_the_other_process_and_frame() {
+    fn stopping_one_slot_keeps_the_other_reservation() {
         let mut preview = LivePreview::default();
         let first = preview.reserve(PreviewSlot::Primary);
         let second = preview.reserve(PreviewSlot::Secondary);
-        for (slot, id, frame) in [
-            (PreviewSlot::Primary, first, 1),
-            (PreviewSlot::Secondary, second, 2),
-        ] {
-            preview.slots[slot.index()].session = Some(LiveSession {
-                id,
-                started_at: Instant::now(),
-                startup_timeout: FRAME_TIMEOUT,
-                process: std::process::Command::new("sleep")
-                    .arg("10")
-                    .spawn()
-                    .unwrap(),
-                frames: Arc::new(Mutex::new(Frames {
-                    latest: Some(vec![frame]),
-                    ..Default::default()
-                })),
-            });
-        }
 
         preview.stop(first);
-        assert!(preview.session(first).is_none());
         assert_eq!(
-            preview
-                .session(second)
-                .unwrap()
-                .frames
-                .lock()
-                .unwrap()
-                .latest,
-            Some(vec![2])
+            preview.slots[PreviewSlot::Primary.index()].reservation,
+            None
         );
-        assert!(
-            preview.slots[PreviewSlot::Secondary.index()]
-                .session
-                .as_mut()
-                .unwrap()
-                .process
-                .try_wait()
-                .unwrap()
-                .is_none()
+        assert_eq!(
+            preview.slots[PreviewSlot::Secondary.index()].reservation,
+            Some(second)
         );
     }
 }

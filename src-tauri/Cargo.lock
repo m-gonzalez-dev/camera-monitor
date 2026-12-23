@@ -346,6 +346,7 @@ dependencies = [
  "quick-xml",
  "reqwest",
  "serde",
+ "serde_json",
  "sha1",
  "sha2",
  "socket2",
@@ -367,7 +368,6 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "tokio",
- "url",
  "uuid",
 ]
 

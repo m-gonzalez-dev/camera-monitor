@@ -2,32 +2,6 @@ import json
 import sys
 
 
-def keyring(mode, request):
-    import gi
-
-    gi.require_version("Secret", "1")
-    from gi.repository import Secret
-
-    schema = Secret.Schema.new(
-        "com.cameramonitor.app.camera",
-        Secret.SchemaFlags.NONE,
-        {"profile": Secret.SchemaAttributeType.STRING},
-    )
-    attributes = {"profile": request["profile"]}
-    if mode == "store":
-        if not Secret.password_store_sync(
-            schema, attributes, Secret.COLLECTION_DEFAULT,
-            "Monitor de cámaras", request["password"], None,
-        ):
-            return 1
-    elif mode == "lookup":
-        password = Secret.password_lookup_sync(schema, attributes, None)
-        json.dump(password, sys.stdout)
-    elif mode == "forget":
-        Secret.password_clear_sync(schema, attributes, None)
-    return 0
-
-
 def media_pipeline(mode, request):
     import gi
 
@@ -83,18 +57,10 @@ def media(mode, request):
         pipeline.set_state(Gst.State.NULL)
 
 
-def main():
-    mode = sys.argv[1]
-    # Credentials arrive on a private pipe, never in arguments or environment variables.
-    request = json.load(sys.stdin)
-    if mode in ("snapshot", "live"):
-        return media(mode, request)
-    return keyring(mode, request)
-
-
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        # Credentials arrive on stdin, outside arguments and environment variables.
+        sys.exit(media(sys.argv[1], json.load(sys.stdin)))
     except Exception:
-        print("No se pudo usar el servicio multimedia o el llavero del sistema.", file=sys.stderr)
+        print("No se pudo usar el servicio multimedia.", file=sys.stderr)
         sys.exit(1)

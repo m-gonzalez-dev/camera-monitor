@@ -1,11 +1,9 @@
+mod keyring;
 mod live;
-mod media;
 mod profiles;
 mod ptz;
-mod system_bridge;
 
-use camera_core::StreamQuality;
-use media::StreamLocation;
+use camera_core::{StreamLocation, StreamQuality, gstreamer::capture_jpeg};
 use std::net::{IpAddr, SocketAddr};
 use tauri::{AppHandle, Manager};
 use uuid::Uuid;
@@ -36,10 +34,10 @@ async fn check_camera_connection(
         })
         .await
         .map_err(|error| format!("Falló la comprobación: {error}"))??;
-        let location = media::resolve(&access, StreamQuality::Main, false).await;
+        let location = access.resolve_stream(StreamQuality::Main, false).await;
         SocketAddr::new(
             access.endpoint.ip(),
-            location.url.port().unwrap_or(access.endpoint.port()),
+            location.stream.url.port().unwrap_or(access.endpoint.port()),
         )
     } else {
         camera_endpoint(&address)?
@@ -67,85 +65,20 @@ async fn capture_frame(
     })
     .await
     .map_err(|error| format!("Falló la tarea de captura: {error}"))??;
-    let location = media::resolve(&access, StreamQuality::Main, false).await;
+    let location = access.resolve_stream(StreamQuality::Main, false).await;
     tauri::async_runtime::spawn_blocking(move || {
-        capture_jpeg(&location, &access.password).or_else(|error| {
-            if location.can_try_legacy {
-                let fallback = StreamLocation::legacy(access.endpoint, StreamQuality::Main);
-                return capture_jpeg(&fallback, &access.password).or(Err(error));
-            }
-            Err(error)
-        })
+        capture_jpeg(&location.stream.url, &access.password)
+            .or_else(|error| {
+                if location.can_try_legacy {
+                    let fallback = StreamLocation::legacy(access.endpoint, StreamQuality::Main);
+                    return capture_jpeg(&fallback.stream.url, &access.password).or(Err(error));
+                }
+                Err(error)
+            })
+            .map(tauri::ipc::Response::new)
     })
     .await
     .map_err(|error| format!("Falló la tarea de captura: {error}"))?
-}
-
-fn capture_jpeg(location: &StreamLocation, password: &str) -> Result<tauri::ipc::Response, String> {
-    let request = system_bridge::MediaRequest {
-        location: location.url.as_str(),
-        password,
-        latency_ms: None,
-    };
-    let output = system_bridge::start("snapshot", &request, Some("20s"))?
-        .wait_with_output()
-        .map_err(|error| format!("Se interrumpió la captura: {error}"))?;
-
-    let complete =
-        output.stdout.starts_with(&[0xff, 0xd8]) && output.stdout.ends_with(&[0xff, 0xd9]);
-    if !complete {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "GStreamer: {}. Recibió {} bytes. {}",
-            output.status,
-            output.stdout.len(),
-            detail.trim()
-        ));
-    }
-    Ok(tauri::ipc::Response::new(output.stdout))
-}
-
-fn read_jpeg_frame(reader: &mut impl std::io::BufRead) -> std::io::Result<Option<Vec<u8>>> {
-    use std::io::{Error, ErrorKind};
-
-    let mut line = String::new();
-
-    loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 || line.trim_end() == "--frame--" {
-            return Ok(None);
-        }
-        if line.trim_end() == "--frame" {
-            break;
-        }
-    }
-
-    let mut length = None;
-    loop {
-        line.clear();
-        if reader.read_line(&mut line)? == 0 {
-            return Err(Error::new(
-                ErrorKind::UnexpectedEof,
-                "Encabezado incompleto",
-            ));
-        }
-
-        let header = line.trim_end();
-        if header.is_empty() {
-            break;
-        }
-        if let Some(value) = header.strip_prefix("Content-Length:") {
-            length = value.trim().parse::<usize>().ok();
-        }
-    }
-
-    let length = length
-        .filter(|size| (1..=8 * 1024 * 1024).contains(size))
-        .ok_or_else(|| Error::new(ErrorKind::InvalidData, "Tamaño de JPEG inválido"))?;
-
-    let mut jpeg = vec![0; length];
-    reader.read_exact(&mut jpeg)?;
-    Ok(Some(jpeg))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
